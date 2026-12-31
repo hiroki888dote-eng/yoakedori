@@ -1,0 +1,24 @@
+{
+  "name": "ヨアケドリ",
+  "short_name": "ヨアケドリ",
+  "description": "灯りの消えた世界に、灯をともしに行く。片手で遊べる縦スクロールシューティング",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b1720",
+  "theme_color": "#0b1720",
+  "lang": "ja",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

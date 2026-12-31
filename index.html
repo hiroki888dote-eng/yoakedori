@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>ヨアケドリ</title>
+<meta name="description" content="灯りの消えた世界に、灯をともしに行く。片手で遊べる縦スクロールシューティング">
+<meta name="theme-color" content="#0b1720">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ヨアケドリ">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- ゲームの画面。横に広い画面では、まんなかに縦長の画面を出す -->
+<div id="app">
+  <canvas id="cv" aria-label="ゲーム画面"></canvas>
+  <!-- 戦っている時の表示 -->
+  <div id="hud" hidden>
+    <div class="h-top">
+      <div class="h-l"><div id="hHp" class="hp" aria-label="ハート"></div><div id="hMods" class="mods"></div></div>
+      <div class="h-c"><div id="hScore" class="score">0</div><div id="hMult" class="mult">x1.0</div></div>
+      <div class="h-r"><div class="hb"><button id="bMute" class="mu" aria-label="消音"></button><button id="bPause" class="ib" aria-label="一時停止"><i></i><i></i></button></div><div id="hPlv" class="plv"></div></div>
+    </div>
+    <div id="hBoss" class="boss" hidden><b id="hBossName"></b><div class="bar"><i id="hBossBar"></i></div><div id="hBossPips" class="pips"></div></div>
+    <div id="hRadio" class="radio"></div>
+    <div id="hCaps" class="caps"></div>
+    <div class="bud" aria-hidden="true"><i id="hGrow"></i></div>
+    <div id="hToast" class="toast"></div>
+    <div id="hBig" class="big"></div>
+    <div id="hHint" class="hint"></div>
+    <button id="bFlare" class="flare" aria-label="灯火解放"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" class="t"/><circle cx="50" cy="50" r="44" class="g" id="hGauge" pathLength="100"/></svg><span id="flareIc"></span><em>解放</em></button>
+  </div>
+  <!-- メニューなどの画面がここに入る -->
+  <div id="ui"></div>
+  <div id="load"><div class="lg"></div><div class="lb"><i id="loadBar"></i></div><p>灯をともしています</p></div>
+</div>
+<div id="turn">スマホを、縦にしてください</div>
+<script src="js/data.js"></script>
+<script src="js/core.js"></script>
+<script src="js/foes.js"></script>
+<script src="js/stages.js"></script>
+<script src="js/mesh.js"></script>
+<script src="js/models.js"></script>
+<script src="js/gfx.js"></script>
+<script src="js/atlas.js"></script>
+<script src="js/world.js"></script>
+<script src="js/view.js"></script>
+<script src="js/sound.js"></script>
+<script src="js/faces.js"></script>
+<script src="js/save.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
