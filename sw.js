@@ -5,7 +5,7 @@
    ・つながっていないときは、前回保存しておいたファイルで表示する
    ・ファイルを大きく変えたら、下の CACHE の番号を1つ上げる
    ========================================================= */
-const CACHE = "yoakedori-v3";
+const CACHE = "yoakedori-v4";
 // 保存場所の名前の頭。同じサイトにある別のアプリの保存ファイルを消さないように、
 // この頭で始まるものだけを片付ける
 const PREFIX = "yoakedori-";
@@ -31,7 +31,9 @@ const ASSETS = [
   "./js/faces.js",
   "./js/save.js",
   "./js/ui.js",
+  "./js/movie.js",
   "./js/app.js",
+  "./sound/opening.m4a",
   "./font/yoake.ttf",
   "./manifest.webmanifest",
   "./apple-touch-icon.png",

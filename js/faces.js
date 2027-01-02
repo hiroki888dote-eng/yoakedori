@@ -11,6 +11,7 @@
     ["M29 6V96", "M29 41L74 65", "M62 9L71 27", "M80 4L89 22"],
     ["M23 10V60", "M75 6V54Q75 84 41 96"],
   ];
+  YD.LOGO = G; // ムービーで、1画ずつ書くのに使う
   YD.logo = () => `<svg class="logo" viewBox="0 0 560 190" role="img" aria-label="ヨアケドリ"><defs><linearGradient id="lgA" gradientUnits="userSpaceOnUse" x1="0" y1="4" x2="0" y2="98"><stop offset="0" stop-color="#fffaf0"/><stop offset=".5" stop-color="#ffe2a8"/><stop offset="1" stop-color="#ff9a3c"/></linearGradient><radialGradient id="lgS"><stop offset="0" stop-color="#ffb54a" stop-opacity=".95"/><stop offset=".5" stop-color="#ff7a3a" stop-opacity=".35"/><stop offset="1" stop-color="#ff6a3a" stop-opacity="0"/></radialGradient></defs>
     <ellipse cx="280" cy="142" rx="270" ry="46" fill="url(#lgS)"/>
     <g fill="none" stroke-linejoin="miter" stroke-miterlimit="3">${["#0a1a26:30", "url(#lgA):15.5"].map((s) => { const [c, w] = [s.slice(0, s.lastIndexOf(":")), s.slice(s.lastIndexOf(":") + 1)]; return `<g stroke="${c}" stroke-width="${w}" ${c[0] === "#" ? 'opacity=".55"' : ""}>${G.map((g, i) => `<g transform="translate(${18 + i * 107} ${20 + [6, 0, -4, 0, 6][i]}) skewX(-7)">${g.map((d) => `<path d="${d}"/>`).join("")}</g>`).join("")}</g>`; }).join("")}</g>

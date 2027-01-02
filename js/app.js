@@ -87,7 +87,9 @@
     out() { ACT.dlgx(); ui.insertAdjacentHTML("beforeend", U.move(S.out())); }, into() { ACT.dlgx(); ui.insertAdjacentHTML("beforeend", U.move("")); }, copy() { const t = ui.querySelector("textarea"); t.select(); if (navigator.clipboard) navigator.clipboard.writeText(t.value).then(() => ACT.say("コピーしました"), () => {}); }, load() { const t = ui.querySelector("textarea").value; if (S.load(t)) { ship = S.d.ship; applySet(); go("home"); ACT.say("記録を読みこみました"); } else ACT.say("この文字では読みこめません"); },
     // 消音の入・切。画面は作り直さず、絵だけを変える
     mute() { S.d.set.mute = !S.d.set.mute; S.write(); applySet(); SN.fx("tap"); },
-    first() { S.d.seen.first = 1; S.write(); sortie({ mode: "stage", stage: 1 }); },
+    // はじめての時だけ、ムービーを見てから出撃する（スキップできる）
+    first() { S.d.seen.first = 1; S.write(); movie(() => sortie({ mode: "stage", stage: 1 })); },
+    opening() { movie(goHome); }, skip() { movieEnd(); },
     go(a) { go(a); }, back() { const h = hist.pop() || "home"; go(h, true); },
     ship(d) { ship = (ship + +d + 4) % 4; shipX = +d * 330; if (S.shipOpen(ship)) { S.d.ship = ship; S.write(); } again(); }, pick(i) { const d = +i - ship; if (!d) return; ACT.ship(d); shipX = Math.sign(d) * 330; },
     diff(i) { S.d.diff = +i; S.write(); again(); }, stage(i) { if (+i === sel) return ACT.sortie(); sel = +i; again(); },
@@ -98,6 +100,25 @@
     resume, retry() { const o = Object.assign({}, opt, { resume: null }); if (mode === "play") { S.d.run = null; S.finish(G); } sortie(o); }, quit() { if (mode === "play") { S.d.run = null; S.finish(G); } goHome(); }, "quit!"() { goHome(); }, revive() { G.revive(); hud.hidden = false; show(""); downT = 0; }, giveup() { G.state = "over"; finish(); },
     next() { sel = Math.min(5, opt.stage + 1); sortie({ mode: "stage", stage: sel }); }, ending() { mode = "ending"; V.setWorld("city", 3); V.scroll = 0; V.fade = 0; endT = 0; show(U.ending()); SN.play("clear"); }, tohangar() { goHome(); go("hangar"); }, no() { SN.fx("no"); },
   };
+  /* =========================================================
+     オープニングムービー（絵は movie.js、音は sound/opening.m4a）
+     ========================================================= */
+  const mv = $("mv"); let film = null, mvT = 0, mvOn = false, mvNext = null, mvQ = null, mvData = null, mvId = 0, mvSnd = null;
+  const mvFetch = () => mvData || (mvData = fetch("sound/opening.m4a").then((r) => r.ok ? r.arrayBuffer() : null).catch(() => null));
+  async function movie(next) {
+    const id = ++mvId, late = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r(null), ms))]), dead = () => id !== mvId || mode !== "movie"; mvNext = next; mvOn = false; mvT = 0; mode = "movie"; SN.play(null); SN.muffle(false); hud.hidden = true; show(U.movie()); mv.hidden = false; mvSize(); applySet(); mv.style.background = "#000"; await new Promise((r) => setTimeout(r, 60)); if (dead()) return;
+    // はじめに全部の場面を1回ずつかいておく（途中で引っかからないように）。その間は黒い画面
+    if (!film) { film = YD.createMovie(gfx, V); await late(film.ready(), 1500); for (const s of film.shots) { if (dead()) return; film.draw(s[0] + .6, mv.getContext("2d"), W / HH); mv.getContext("2d").clearRect(0, 0, mv.width, mv.height); await new Promise((r) => setTimeout(r)); } }
+    const ab = await late(mvFetch(), 4000), snd = ab ? await late(SN.filmLoad(ab.slice(0)), 3000) : null; if (dead()) return; // 音が間に合わなければ、絵だけで始める
+    mvQ = { q, giveUp, n: 0 }; film.reduce = V.reduce; film.shake = V.shakeOn; mv.style.background = ""; mvT = 0; mvOn = true; mvSnd = snd; SN.filmPlay(snd, 0);
+  }
+  function mvSize() { mv.width = cv.width; mv.height = cv.height; }
+  function movieFrame(raw, dt) {
+    if (!mvOn || document.hidden) return; const a = SN.filmTime(); mvT += raw > .25 ? .016 : raw; if (a != null && a > 0) mvT += Math.abs(a - mvT) > .12 ? a - mvT : (a - mvT) * .06; // 絵を、音の進みに合わせる
+    if (mv.width !== cv.width || mv.height !== cv.height) mvSize(); film.lite = q >= 2; film.draw(mvT, mv.getContext("2d"), W / HH); watch(raw); if (mvT >= film.dur - .05) movieEnd();
+  }
+  function movieEnd() { if (mode !== "movie") return; mvId++; mvOn = false; SN.filmStop(); mv.hidden = true; if (mvQ) { q = mvQ.q; giveUp = mvQ.giveUp; before = ft = fn = 0; V.quality = LV[q]; resize(); mvQ = null; } wNow = ""; V.fade = 0; const n = mvNext; mvNext = null; n(); }
+
   function goHome() { paused = false; const n = U.next(); if (n) sel = n.id; go("home"); }
   ui.addEventListener("click", (e) => { const b = e.target.closest("[data-a]"); if (!b || b.disabled) return; const [a, v] = b.dataset.a.split(":"); if (a !== "no" && a !== "buy") SN.fx(a === "back" || a === "dlgx" ? "back" : "tap"); ACT[a](v); });
   ui.addEventListener("input", (e) => { if (e.target.dataset.set) { S.d.set[e.target.dataset.set] = +e.target.value; S.write(); applySet(); if (e.target.dataset.set === "sv") SN.fx("tap"); } });
@@ -121,7 +142,7 @@
   const flare = (soft) => { if (G && G.P.gauge >= 100) inp.flare = true; else if (!soft) inp.flare = true; };
   $("bFlare").addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); if (mode === "play" && !paused) flare(); }); $("bPause").addEventListener("click", () => pause(true));
   $("bMute").innerHTML = U.mute().replace(/^<button[^>]*>|<\/button>$/g, ""); $("bMute").addEventListener("click", () => ACT.mute());
-  const key = {}; addEventListener("keydown", (e) => { key[e.code] = true; if (mode === "play") { if ((e.code === "KeyX" || e.code === "Space") && !e.repeat && !paused) flare(); if (e.code === "Escape" && !e.repeat) paused && !cnt ? resume() : pause(true); if (/Arrow|Space/.test(e.code)) e.preventDefault(); } }); addEventListener("keyup", (e) => { key[e.code] = false; }); addEventListener("blur", () => { for (const k in key) key[k] = false; });
+  const key = {}; addEventListener("keydown", (e) => { key[e.code] = true; if (mode === "movie" && e.code === "Escape") movieEnd(); if (mode === "play") { if ((e.code === "KeyX" || e.code === "Space") && !e.repeat && !paused) flare(); if (e.code === "Escape" && !e.repeat) paused && !cnt ? resume() : pause(true); if (/Arrow|Space/.test(e.code)) e.preventDefault(); } }); addEventListener("keyup", (e) => { key[e.code] = false; }); addEventListener("blur", () => { for (const k in key) key[k] = false; });
   function keys(dt) { const x = (key.ArrowRight || key.KeyD ? 1 : 0) - (key.ArrowLeft || key.KeyA ? 1 : 0), y = (key.ArrowUp || key.KeyW ? 1 : 0) - (key.ArrowDown || key.KeyS ? 1 : 0); if (x || y) { const v = (key.ShiftLeft || key.ShiftRight ? 150 : 330) * dt / (x && y ? 1.414 : 1); inp.dx += x * v; inp.dy += y * v; tut.move += v; keyT = 1.2; } keyT -= dt; if (keyT > 0 || key.ShiftLeft) inp.hold = true; else if (!ptr.size) inp.hold = false; } let keyT = 0;
 
   /* =========================================================
@@ -191,7 +212,8 @@
   let endT = 0, prev = 0, wipe = 0, wipeTo = "";
   function frame(now) {
     requestAnimationFrame(frame); const raw = (now - prev) / 1000; prev = now; const dt = Math.min(.05, Math.max(0, raw)); tm += dt; if (!V) return; if (wipe) { V.fade -= dt * 2.4; if (V.fade <= 0) { V.fade = 0; wipe = 0; if (mode === "play") V.setWorld(wipeTo, 7); } } else V.fade = Math.min(1, V.fade + dt * 2.4);
-    if (mode === "play" && G) { keys(dt); if (YD.app.auto && !paused) YD.app.auto(G, inp); // auto は試験用（ふだんは空）
+    if (mode === "movie") movieFrame(raw, dt);
+    else if (mode === "play" && G) { keys(dt); if (YD.app.auto && !paused) YD.app.auto(G, inp); // auto は試験用（ふだんは空）
       if (!paused) { G.update(dt, inp); events(); const n = G.foes.length; SN.level = G.boss ? 3 : Math.min(3, 1 + (G.supN > 1 ? 1 : 0) + (n > 8 ? 1 : 0)); } V.frame(G, paused ? 0 : dt); hudTick(paused ? 0 : dt); watch(raw);
       if (G.state === "down" && !paused && !downT) downT = tm; if (downT && tm - downT > 1.3 && G.state === "down") { downT = tm + 1e9; if (G.opt.mode === "stage" && !G.revived) { hud.hidden = true; show(U.down(G)); } else { G.state = "over"; finish(); } }
       if (G.state === "clear") { ended += dt; if (ended > 7.6) finish(); } }
@@ -222,8 +244,9 @@
     try { gfx = YD.createGfx(cv); } catch (e) { $("load").innerHTML = "<p>この端末では、3Dの絵を出せませんでした。<br>別のブラウザか、新しい端末でおためしください。</p>"; return; }
     let n = 0, t = performance.now(); for (const k of YD.buildModels()) { gfx.addMesh(k, YD.MODELS[k]); n++; if (performance.now() - t > 24) { $("loadBar").style.width = Math.min(92, n / 72 * 92) + "%"; await nap(); t = performance.now(); } }
     gfx.setAtlas(YD.buildAtlas()); gfx.setNoise(YD.buildNoiseTex()); $("loadBar").style.width = "100%"; V = YD.createView(gfx); V.onDawn = () => { SN.fx("dawn"); SN.play("clear"); big(G.opt.mode === "stage" ? `<div class="j">灯台が、ともった</div>` : `<div class="j">夜が明けた</div>`); }; resize(); applySet(); $("flareIc").appendChild(YD.icon("lamp", 72, "#ffe2ae")); const nx = U.next(); sel = nx ? nx.id : 1; if (!S.shipOpen(ship)) ship = 0;
-    if (S.d.seen.first) { go("home"); if (S.d.run) { const r = S.d.run, n = r.o.mode === "stage" ? YD.STAGES[r.o.stage - 1].name : r.o.mode === "daily" ? "日替わり航路" : "夜どおし"; if (r.o.mode === "daily" && r.o.key !== YD.dayKey()) dropRun(); else ui.insertAdjacentHTML("beforeend", U.dlg("続きから飛びますか？", `「${n}」のとちゅうで終わっています。最後の中つぎ地点から、その時の部品と点のまま始められます。`, "続きから", "cont", "nocont", "やめて港へ")); } } else { scr = "first"; world(); mode = "first"; show(U.first()); SN.play("menu"); }
-    prev = performance.now(); requestAnimationFrame(frame); $("load").classList.add("off"); setTimeout(() => $("load").remove(), 700); addEventListener("resize", () => { if (innerWidth > innerHeight && innerHeight < 480) pause(true); }); YD.app = { get G() { return G; }, V, gfx, go, sortie, S, get q() { return q; }, inp, get mode() { return mode; },
+    if (S.d.seen.first) { go("home"); if (S.d.run) { const r = S.d.run, n = r.o.mode === "stage" ? YD.STAGES[r.o.stage - 1].name : r.o.mode === "daily" ? "日替わり航路" : "夜どおし"; if (r.o.mode === "daily" && r.o.key !== YD.dayKey()) dropRun(); else ui.insertAdjacentHTML("beforeend", U.dlg("続きから飛びますか？", `「${n}」のとちゅうで終わっています。最後の中つぎ地点から、その時の部品と点のまま始められます。`, "続きから", "cont", "nocont", "やめて港へ")); } } else { scr = "first"; world(); mode = "first"; show(U.first()); SN.play("menu"); mvFetch(); }
+    prev = performance.now(); requestAnimationFrame(frame); $("load").classList.add("off"); setTimeout(() => $("load").remove(), 700); addEventListener("resize", () => { if (innerWidth > innerHeight && innerHeight < 480) pause(true); }); YD.app = { get G() { return G; }, get mvT() { return mvOn ? mvT : -1; }, seek(t) { mvT = t; SN.filmPlay(mvSnd, t); }, // 試験用：ムービーの時刻を見る・とばす
+      V, gfx, go, sortie, S, get q() { return q; }, inp, get mode() { return mode; },
       // 試験用：その秒まで計算だけ早送りする（god=1なら、たおれない）
       ff(t) { let n = 0; while (G.t < t && G.state === "play" && n++ < 40000) { if (YD.app.auto) YD.app.auto(G, inp); if (YD.app.god) G.P.hp = Math.max(G.P.hp, 2); G.update(1 / 60, inp); if (t - G.t < 1.5) { events(); V.frame(G, 1 / 60); } else { for (const e of G.ev) if (/say|warning|bossdown|clear/.test(e.t)) V.on(e, G); if (G.ev.some((e) => e.t === "mod")) mods(); if (G.ev.some((e) => e.t === "supply" && !e.bonus)) saveRun(); G.ev.length = 0; } } hudTick(0); } };
     if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});

@@ -11,18 +11,23 @@
 (function (YD) {
   const VER = "#version 300 es\nprecision highp float;precision highp int;precision highp sampler2DShadow;\n";
   /* ---------- 目の位置から画面の位置への計算（全部の絵で共通） ---------- */
-  const PROJ = `uniform vec3 uEye;uniform vec2 uHalf;uniform vec2 uShake;
-  vec4 proj(vec3 w){float k=1.-w.z/uEye.z;const float n=260.,f=-520.;float kn=1.-n/uEye.z,kf=1.-f/uEye.z;float A=(-kn-kf)/(n-f),B=-kn-A*n;
+  // uCam=1 の時だけ、ムービー用の自由なカメラ（遠くほど小さく見える、ふつうの見え方）を使う
+  const PROJ = `uniform vec3 uEye;uniform vec2 uHalf;uniform vec2 uShake;uniform mat4 uVP;uniform float uCam;
+  vec4 proj(vec3 w){if(uCam>.5)return uVP*vec4(w,1.);float k=1.-w.z/uEye.z;const float n=260.,f=-520.;float kn=1.-n/uEye.z,kf=1.-f/uEye.z;float A=(-kn-kf)/(n-f),B=-kn-A*n;
     return vec4((w.x+uShake.x*k-uEye.x*w.z/uEye.z)/uHalf.x,(w.y+uShake.y*k-uEye.y*w.z/uEye.z)/uHalf.y,A*w.z+B,k);}`;
   /* ---------- 明かり（夜と夜明けを混ぜる）と影 ---------- */
   const LIGHT = `uniform vec3 uKey,uSky,uGnd,uFog,uKeyD,uSkyD,uGndD,uFogD,uL,uRim;uniform vec4 uWave;uniform float uDawn,uTime,uFlash,uLitY,uScroll;uniform mat4 uSM;uniform sampler2DShadow uShadow;uniform sampler2D uNoise;
   float dawnAt(vec2 p){float d=length(p-uWave.xy);return max(uDawn,1.-smoothstep(uWave.z-130.,uWave.z,d));}
   float shadowAt(vec3 w,float bias){vec4 s=uSM*vec4(w,1.);vec3 q=s.xyz*.5+.5;if(q.x<.01||q.y<.01||q.x>.99||q.y>.99)return 1.;q.z-=bias;vec2 t=vec2(1./1024.);float r=0.;r+=texture(uShadow,q+vec3(-.7,-.3,0.)*t.x);r+=texture(uShadow,q+vec3(.3,-.7,0.)*t.x);r+=texture(uShadow,q+vec3(.7,.3,0.)*t.x);r+=texture(uShadow,q+vec3(-.3,.7,0.)*t.x);return r*.25;}
   float litAt(vec2 p){return smoothstep(uLitY+40.,uLitY-70.,p.y+sin(p.x*.05)*26.);}`;
+  /* ---------- ムービーの空：星、雲、朝やけ。遠くの景色は、この空の色にとけていく ---------- */
+  const SKY = `uniform vec3 uSkT,uSkH,uSunD,uSunC;uniform vec4 uFg;
+  vec3 skyC(vec3 d){float z=max(d.z,0.);vec3 c=mix(uSkH,uSkT,pow(smoothstep(0.,.62,z),.55));float s=max(dot(d,uSunD),0.);c+=uSunC*(pow(s,7.)*.12+pow(s,60.)*.28+smoothstep(.9991,.9996,s)*3.5*uFg.w);return c;}
+  vec3 haze(vec3 col,vec3 w,vec3 eye){vec3 v=w-eye;float d=length(v);float k=smoothstep(uFg.x,uFg.y,d)*uFg.z;return mix(col,skyC(normalize(vec3(v.xy,max(v.z,0.)+d*.02))),k);}`;
   const MESH_VS = VER + `layout(location=0)in vec3 aP;layout(location=1)in vec3 aN;layout(location=2)in vec4 aC;layout(location=3)in vec4 aM;layout(location=4)in vec4 i0;layout(location=5)in vec4 i1;layout(location=6)in vec4 i2;layout(location=7)in vec4 i3;
   ${PROJ} out vec3 vW,vN,vO,vON;out vec4 vC,vM,vI;
   void main(){vec4 p=vec4(aP,1.);vW=vec3(dot(i0,p),dot(i1,p),dot(i2,p));vN=vec3(dot(i0.xyz,aN),dot(i1.xyz,aN),dot(i2.xyz,aN));vO=aP;vON=aN;vC=aC;vM=aM;vI=i3;gl_Position=proj(vW);}`;
-  const MESH_FS = VER + `in vec3 vW,vN,vO,vON;in vec4 vC,vM,vI;out vec4 o;uniform vec3 uEye;uniform float uProp,uGlass;${LIGHT}
+  const MESH_FS = VER + `in vec3 vW,vN,vO,vON;in vec4 vC,vM,vI;out vec4 o;uniform vec3 uEye;uniform float uProp,uGlass,uCam;${LIGHT}${SKY}
   float h1(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5);}
   vec3 env(vec3 r,vec3 sky,vec3 gnd,vec3 key){float t=r.y*.55+r.z*.45;vec3 c=mix(gnd*.6,sky*1.5,smoothstep(-.35,.5,t));c+=key*.55*exp(-pow((t-.32)*6.,2.));c+=key*1.1*pow(max(dot(r,uL),0.),24.);return c;}
   void main(){
@@ -45,13 +50,13 @@
     col=mix(col,vC.rgb*vC.rgb*(uProp>.5?mix(.05,3.6,on):2.7*vI.y),em);
     col+=uFlash*sky*.8*(uProp>.5?1.:.35);
     col=mix(col,vec3(1.7,1.55,1.35),vI.x);
-    if(uProp>.5){float fz=smoothstep(-70.,-230.,vW.z)*.42;col=mix(col,fog,fz);}
+    if(uCam>.5)col=haze(col,vW,uEye);else if(uProp>.5){float fz=smoothstep(-70.,-230.,vW.z)*.42;col=mix(col,fog,fz);}
     float a=uGlass>.5?clamp(.34+pow(1.-NV,2.)*.5+em*.5,0.,1.)*vI.w:1.;o=vec4(col*a,a);}`;
   const SHADOW_VS = VER + `layout(location=0)in vec3 aP;layout(location=4)in vec4 i0;layout(location=5)in vec4 i1;layout(location=6)in vec4 i2;uniform mat4 uSM;void main(){vec4 p=vec4(aP,1.);gl_Position=uSM*vec4(dot(i0,p),dot(i1,p),dot(i2,p),1.);}`;
   const SHADOW_FS = VER + `void main(){}`;
   /* ---------- 地面（面ごとに、かき方がちがう） ---------- */
-  const GROUND_VS = VER + `layout(location=0)in vec2 aP;${PROJ}uniform float uGZ;out vec3 vW;void main(){vW=vec3(aP.x*330.,aP.y*uHalf.y*1.55,uGZ);gl_Position=proj(vW);}`;
-  const GROUND_FS = (k) => VER + `in vec3 vW;out vec4 o;uniform vec3 uEye;uniform vec3 uG1,uG2,uG3;uniform vec2 uShip;${LIGHT}
+  const GROUND_VS = VER + `layout(location=0)in vec2 aP;${PROJ}uniform float uGZ;uniform vec4 uGA;out vec3 vW;void main(){vW=uCam>.5?vec3(uGA.xy+aP*uGA.zw,uGZ):vec3(aP.x*330.,aP.y*uHalf.y*1.55,uGZ);gl_Position=proj(vW);}`;
+  const GROUND_FS = (k) => VER + `in vec3 vW;out vec4 o;uniform vec3 uEye;uniform float uCam;uniform vec3 uG1,uG2,uG3;uniform vec2 uShip;${LIGHT}${SKY}
   vec4 nz(vec2 p){return texture(uNoise,p);}
   ${k === "hive" ? `vec4 hex(vec2 p){const vec2 s=vec2(1.,1.7320508);vec4 c=floor(vec4(p,p-vec2(.5,1.))/s.xyxy)+.5;vec4 h=vec4(p-c.xy*s,p-(c.zw+.5)*s);return dot(h.xy,h.xy)<dot(h.zw,h.zw)?vec4(h.xy,c.xy):vec4(h.zw,c.zw+.5);}` : ""}
   void main(){vec2 p=vW.xy+vec2(0.,uScroll);vec3 V=normalize(uEye-vW);float lit=dawnAt(vW.xy);vec3 key=mix(uKey,uKeyD,lit),sky=mix(uSky,uSkyD,lit),gnd=mix(uGnd,uGndD,lit),fog=mix(uFog,uFogD,lit);
@@ -83,11 +88,19 @@
       float cap=step(.66,id)*(1.-wall);float glow=step(id,.34)*(1.-smoothstep(.0,.42,d));col=mix(col,b*1.5*(key*nl*sh+sky*.5),cap*.7);col+=mix(uG3*.24*(.7+.3*sin(uTime*1.3+id*40.)),warm*.55,near)*glow;`,
   }[k]}
     float sd=length((vW.xy-uShip)*vec2(1.,.8));col+=warm*.06*exp(-sd*sd/9000.);
-    float top=smoothstep(uEye.y+uHalfY*.4,uHalfY*1.5,vW.y);col=mix(col,fog,.10+top*.55);col+=uFlash*sky*.25;o=vec4(col,1.);}`.replace(/uHalfY/g, "uHalfYY").replace("uniform vec3 uG1", "uniform float uHalfYY;uniform vec3 uG1");
+    float top=smoothstep(uEye.y+uHalfY*.4,uHalfY*1.5,vW.y);if(uCam>.5)col=haze(col,vW,uEye);else col=mix(col,fog,.10+top*.55);col+=uFlash*sky*.25;o=vec4(col,1.);}`.replace(/uHalfY/g, "uHalfYY").replace("uniform vec3 uG1", "uniform float uHalfYY;uniform vec3 uG1");
   /* ---------- 絵（スプライト）：光・けむり・弾 ---------- */
-  const SPR_VS = VER + `layout(location=0)in vec2 aP;layout(location=4)in vec4 i0;layout(location=5)in vec4 i1;layout(location=6)in vec4 i2;layout(location=7)in vec3 i3;${PROJ}out vec2 vU;out vec4 vC;out float vE;
-  void main(){float c=cos(i1.y),s=sin(i1.y);vec2 q=aP*vec2(i0.w,i1.x);vU=mix(i2.xy,i2.zw,vec2(aP.x*.5+.5,.5-aP.y*.5));vC=vec4(i1.zw,i3.xy);vE=i3.z;gl_Position=proj(vec3(i0.xy+vec2(q.x*c-q.y*s,q.x*s+q.y*c),i0.z));}`;
+  const SPR_VS = VER + `layout(location=0)in vec2 aP;layout(location=4)in vec4 i0;layout(location=5)in vec4 i1;layout(location=6)in vec4 i2;layout(location=7)in vec3 i3;${PROJ}uniform vec3 uCR,uCU;out vec2 vU;out vec4 vC;out float vE;
+  void main(){float c=cos(i1.y),s=sin(i1.y);vec2 q=aP*vec2(i0.w,i1.x);vU=mix(i2.xy,i2.zw,vec2(aP.x*.5+.5,.5-aP.y*.5));vC=vec4(i1.zw,i3.xy);vE=i3.z;vec2 r=vec2(q.x*c-q.y*s,q.x*s+q.y*c);/* 自由なカメラでは、絵をいつもカメラの方へ向ける。vE=-1 は地面にねかせた絵 */vec3 w=uCam>.5&&vE>-.5?i0.xyz+uCR*r.x+uCU*r.y:vec3(i0.xy+r,i0.z);gl_Position=proj(w);}`;
   const SPR_FS = VER + `in vec2 vU;in vec4 vC;in float vE;out vec4 o;uniform sampler2D uT;uniform float uHDR;void main(){vec4 t=texture(uT,vU);if(vE>0.){float k=smoothstep(vE,vE+.22,t.a);t=vec4(t.rgb/max(t.a,.02)*k,k);}o=vec4(t.rgb*vC.rgb,t.a*vC.a);if(uHDR<.5)o.rgb=min(o.rgb,vec3(1.));}`;
+  /* ---------- 空をかく ---------- */
+  const SKY_VS = VER + `layout(location=0)in vec2 aP;uniform vec3 uCF,uCR,uCU;uniform vec2 uTan;out vec3 vD;void main(){vD=uCF+uCR*aP.x*uTan.x+uCU*aP.y*uTan.y;gl_Position=vec4(aP,1.,1.);}`;
+  const SKY_FS = VER + `in vec3 vD;out vec4 o;uniform sampler2D uNoise;uniform float uTime,uStar,uCloud;${SKY}
+  float h2(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
+  float stars(vec3 d,float n,float th){vec3 a=abs(d);vec3 q=a.z>=a.x&&a.z>=a.y?vec3(d.xy/a.z,sign(d.z)):a.x>=a.y?vec3(d.yz/a.x,2.*sign(d.x)):vec3(d.xz/a.y,3.*sign(d.y));vec2 g=q.xy*n,c=floor(g),f=fract(g)-.5;float r=h2(vec3(c,q.z));if(r<th)return 0.;vec2 j=vec2(h2(vec3(c,q.z+9.)),h2(vec3(c,q.z+17.)))-.5;float l=length(f-j*.6);float b=(r-th)/(1.-th);return smoothstep(.13+.10*b,.0,l)*(.35+b*b*1.5)*(.75+.25*sin(uTime*(1.5+b*3.)+r*90.));}
+  void main(){vec3 d=normalize(vD);vec3 c=skyC(d);float up=smoothstep(.0,.25,d.z);vec2 m=d.xy/(abs(d.z)+.22);float band=exp(-pow(dot(d,normalize(vec3(.8,-.35,.5)))*3.2,2.));float mw=band*texture(uNoise,m*.22+.1).r;
+    c+=uStar*up*(vec3(.85,.93,1.1)*(stars(d,46.,.90)+stars(d,92.,.93)*.55)+vec3(1.,.8,.55)*stars(d,24.,.965)*1.3+vec3(.30,.36,.62)*mw*mw*.5);
+    float n=texture(uNoise,m*vec2(.10,.24)+uTime*.0011).r*.62+texture(uNoise,m*vec2(.27,.55)-uTime*.002).g*.38;float k=smoothstep(.47,.78,n)*uCloud*smoothstep(.0,.12,d.z);float s=max(dot(d,uSunD),0.);vec3 cc=mix(uSkH*1.1,uSkT*1.5,.4)+uSunC*(.05+.55*pow(s,3.));c=mix(c,cc,k*.75);o=vec4(c,1.);}`;
   /* ---------- 仕上げ ---------- */
   const FULL_VS = VER + `layout(location=0)in vec2 aP;out vec2 vU;void main(){vU=aP*.5+.5;gl_Position=vec4(aP,0.,1.);}`;
   const BRIGHT_FS = VER + `in vec2 vU;out vec4 o;uniform sampler2D uT;uniform vec2 uPx;void main(){vec3 c=(texture(uT,vU+uPx*vec2(-1.,-1.)).rgb+texture(uT,vU+uPx*vec2(1.,-1.)).rgb+texture(uT,vU+uPx*vec2(-1.,1.)).rgb+texture(uT,vU+uPx).rgb)*.25;float l=max(c.r,max(c.g,c.b));o=vec4(min(c*smoothstep(.78,1.5,l),vec3(6.)),1.);}`;
@@ -97,7 +110,7 @@
   vec2 ring(vec2 p,vec4 r){if(r.w<=0.)return vec2(0.);vec2 d=p-r.xy;float l=length(d)+.01;float k=exp(-pow((l-r.z)/26.,2.));return d/l*k*r.w;}
   void main(){vec2 p=(vU*2.-1.)*uHalf;vec2 off=ring(p,uR0)+ring(p,uR1);vec2 u=vU-off/uHalf*.5;vec3 c;float ca=.0012*length(vU-.5)+uHurt*.006+length(off)*.00012;c.r=texture(uT,u+vec2(ca,0.)).r;c.g=texture(uT,u).g;c.b=texture(uT,u-vec2(ca,0.)).b;
     c+=texture(uB,u).rgb*.9;c+=uLift;c*=1.-uDark;c=max(c,0.);c=(c*(2.35*c+.06))/(c*(2.2*c+.55)+.16);
-    float l=dot(c,vec3(.3,.59,.11));c=mix(vec3(l),c,1.02-uDesat);vec2 q=vU-.5;float v=1.-dot(q*vec2(1.,.8),q)*.85;c*=v;c+=vec3(.5,.03,.12)*uHurt*smoothstep(.25,.72,length(q));
+    float l=dot(c,vec3(.3,.59,.11));c=mix(vec3(l),c,1.02-uDesat);vec2 q=vU-.5;float v=1.-dot(q*vec2(1.,.8),q)*.85;c*=mix(v,1.,min(uLift.r,1.));c+=vec3(.5,.03,.12)*uHurt*smoothstep(.25,.72,length(q));
     c+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.98,78.23))+uTime)*43758.5)-.5)*.012;o=vec4(pow(c,vec3(.92))*uFade,1.);}`;
 
   YD.createGfx = function (canvas) {
@@ -112,7 +125,7 @@
       gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(name + ": " + gl.getProgramInfoLog(p));
       const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) || 0; for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i); u[a.name] = gl.getUniformLocation(p, a.name); } return { p, u };
     }
-    const PG = { mesh: prog(MESH_VS, MESH_FS, "mesh"), shadow: prog(SHADOW_VS, SHADOW_FS, "shadow"), spr: prog(SPR_VS, SPR_FS, "spr"), bright: prog(FULL_VS, BRIGHT_FS, "bright"), down: prog(FULL_VS, DOWN_FS, "down"), up: prog(FULL_VS, UP_FS, "up"), comp: prog(FULL_VS, COMP_FS, "comp") }, GR = {};
+    const PG = { mesh: prog(MESH_VS, MESH_FS, "mesh"), shadow: prog(SHADOW_VS, SHADOW_FS, "shadow"), spr: prog(SPR_VS, SPR_FS, "spr"), bright: prog(FULL_VS, BRIGHT_FS, "bright"), down: prog(FULL_VS, DOWN_FS, "down"), up: prog(FULL_VS, UP_FS, "up"), comp: prog(FULL_VS, COMP_FS, "comp") }, GR = {}; let skyP = null; // 空は、ムービーで使う時にはじめて用意する
     X.warmGround = (k) => GR[k] || (GR[k] = prog(GROUND_VS, GROUND_FS(k), "ground-" + k));
 
     /* ---------- 形を登録 ---------- */
@@ -157,11 +170,13 @@
     };
     const bind = (i, t) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); };
     const c3 = (u, v) => gl.uniform3f(u, v[0], v[1], v[2]);
-    function common(p, e) { const u = p.u; gl.uniform3f(u.uEye, e.ex, e.ey, 700); gl.uniform2f(u.uHalf, 180, e.H / 2); gl.uniform2f(u.uShake, e.sx, e.sy); }
-    function lights(p, e) { const u = p.u, a = e.env; c3(u.uKey, a.key); c3(u.uSky, a.sky); c3(u.uGnd, a.gnd); c3(u.uFog, a.fog); c3(u.uKeyD, a.keyD); c3(u.uSkyD, a.skyD); c3(u.uGndD, a.gndD); c3(u.uFogD, a.fogD); c3(u.uL, L); c3(u.uRim, a.rim); gl.uniform4f(u.uWave, ...e.wave); gl.uniform1f(u.uDawn, e.dawn); gl.uniform1f(u.uTime, e.time); gl.uniform1f(u.uFlash, e.flash); gl.uniform1f(u.uLitY, e.litY); gl.uniform1f(u.uScroll, e.scroll); gl.uniformMatrix4fv(u.uSM, false, SM); gl.uniform1i(u.uShadow, 1); gl.uniform1i(u.uNoise, 2); }
-    const nl = Math.hypot(-.5, .5, .72), L = [-.5 / nl, .5 / nl, .72 / nl], SM = new Float32Array(16);
-    function lightMatrix(H) { // 光の向きから見た、まっすぐな箱
-      const z = L, x0 = [z[1], -z[0], 0], xl = Math.hypot(...x0), x = x0.map((v) => v / xl), y = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]], sx = 1 / 470, sy = 1 / 500, sz = 1 / 620, cy = -20; const c = [0, cy, -80], t = (v, s) => -(v[0] * c[0] + v[1] * c[1] + v[2] * c[2]) * s;
+    // cam = { vp:16個の数, eye, f, r, u:カメラの前・右・上, tan:[横,たて]の広さ, sky:{top,hor,sunD,sunC,star,cloud}, fog:[始まり,終わり,濃さ], ground:[x,y,幅,奥ゆき], focus:影のまんなか, span:影の広さ }
+    function common(p, e) { const u = p.u, c = e.cam; gl.uniform1f(u.uCam, c ? 1 : 0); if (c) { gl.uniformMatrix4fv(u.uVP, false, c.vp); c3(u.uEye, c.eye); if (u.uCR) { c3(u.uCR, c.r); c3(u.uCU, c.u); } if (u.uSkT) skyU(u, c); } else gl.uniform3f(u.uEye, e.ex, e.ey, 700); gl.uniform2f(u.uHalf, 180, e.H / 2); gl.uniform2f(u.uShake, e.sx, e.sy); }
+    function skyU(u, c) { const s = c.sky; c3(u.uSkT, s.top); c3(u.uSkH, s.hor); c3(u.uSunD, s.sunD); c3(u.uSunC, s.sunC); gl.uniform4f(u.uFg, c.fog[0], c.fog[1], c.fog[2], s.disc || 0); }
+    function lights(p, e) { const u = p.u, a = e.env; c3(u.uKey, a.key); c3(u.uSky, a.sky); c3(u.uGnd, a.gnd); c3(u.uFog, a.fog); c3(u.uKeyD, a.keyD); c3(u.uSkyD, a.skyD); c3(u.uGndD, a.gndD); c3(u.uFogD, a.fogD); c3(u.uL, LN); c3(u.uRim, a.rim); gl.uniform4f(u.uWave, ...e.wave); gl.uniform1f(u.uDawn, e.dawn); gl.uniform1f(u.uTime, e.time); gl.uniform1f(u.uFlash, e.flash); gl.uniform1f(u.uLitY, e.litY); gl.uniform1f(u.uScroll, e.scroll); gl.uniformMatrix4fv(u.uSM, false, SM); gl.uniform1i(u.uShadow, 1); gl.uniform1i(u.uNoise, 2); }
+    const nl = Math.hypot(-.5, .5, .72), L = [-.5 / nl, .5 / nl, .72 / nl], SM = new Float32Array(16); let LN = L; // LN=いま使う光の向き（ムービーでは場面ごとに変えられる）
+    function lightMatrix(H, cam) { // 光の向きから見た、まっすぐな箱
+      LN = cam && cam.light ? cam.light : L; const z = LN, x0 = [z[1], -z[0], 0], xl = Math.hypot(...x0), x = x0.map((v) => v / xl), y = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]], q = cam ? cam.span : 1, sx = 1 / 470 / q, sy = 1 / 500 / q, sz = 1 / 620 / Math.max(1, q); const c = cam ? cam.focus : [0, -20, -80], t = (v, s) => -(v[0] * c[0] + v[1] * c[1] + v[2] * c[2]) * s;
       SM.set([x[0] * sx, y[0] * sy, -z[0] * sz, 0, x[1] * sx, y[1] * sy, -z[1] * sz, 0, x[2] * sx, y[2] * sy, -z[2] * sz, 0, t(x, sx), t(y, sy), -t(z, sz), 1]);
     }
     function bindInst(s, kind) { const q = s.q[kind]; gl.bindBuffer(gl.ARRAY_BUFFER, s.ib); gl.bufferData(gl.ARRAY_BUFFER, q.a.subarray(0, q.n * 16), gl.DYNAMIC_DRAW); }
@@ -171,18 +186,21 @@
 
     /* ---------- 1こま分をかく ---------- */
     X.render = (e) => {
-      X.stats.draws = X.stats.tris = 0; if (gl.isContextLost() || !T) { X.clear(); return; } lightMatrix(e.H); for (const k in meshes) meshes[k].up = -1;
+      X.stats.draws = X.stats.tris = 0; if (gl.isContextLost() || !T) { X.clear(); return; } lightMatrix(e.H, e.cam); for (const k in meshes) meshes[k].up = -1;
       // ① 影
       gl.bindFramebuffer(gl.FRAMEBUFFER, shF); gl.viewport(0, 0, SZ, SZ); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.depthFunc(gl.LEQUAL); gl.disable(gl.BLEND); gl.clear(gl.DEPTH_BUFFER_BIT); gl.useProgram(PG.shadow.p); gl.uniformMatrix4fv(PG.shadow.u.uSM, false, SM); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 3); pass(0); pass(1); gl.disable(gl.POLYGON_OFFSET_FILL);
       // ② 地面と立体
       gl.bindFramebuffer(gl.FRAMEBUFFER, T.mf); gl.viewport(0, 0, T.w, T.h); gl.clearColor(...e.env.fog, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); bind(1, shT); bind(2, noiseT);
-      const g = X.warmGround(e.env.kind); gl.useProgram(g.p); common(g, e); lights(g, e); gl.uniform1f(g.u.uGZ, e.env.gz); gl.uniform1f(g.u.uHalfYY, e.H / 2); c3(g.u.uG1, e.env.g1); c3(g.u.uG2, e.env.g2); c3(g.u.uG3, e.env.g3); gl.uniform2f(g.u.uShip, e.shipX, e.shipY); full();
+      if (e.cam) { // 空
+        if (!skyP) skyP = prog(SKY_VS, SKY_FS, "sky"); const u = skyP.u, c = e.cam; gl.useProgram(skyP.p); skyU(u, c); c3(u.uCF, c.f); c3(u.uCR, c.r); c3(u.uCU, c.u); gl.uniform2f(u.uTan, c.tan[0], c.tan[1]); gl.uniform1f(u.uTime, e.time); gl.uniform1f(u.uStar, c.sky.star); gl.uniform1f(u.uCloud, c.sky.cloud); gl.uniform1i(u.uNoise, 2); gl.disable(gl.DEPTH_TEST); gl.depthMask(false); full(); gl.depthMask(true); gl.enable(gl.DEPTH_TEST);
+      }
+      const g = X.warmGround(e.env.kind); gl.useProgram(g.p); if (e.cam) gl.uniform4f(g.u.uGA, ...e.cam.ground); common(g, e); lights(g, e); gl.uniform1f(g.u.uGZ, e.env.gz); gl.uniform1f(g.u.uHalfYY, e.H / 2); c3(g.u.uG1, e.env.g1); c3(g.u.uG2, e.env.g2); c3(g.u.uG3, e.env.g3); gl.uniform2f(g.u.uShip, e.shipX, e.shipY); full();
       const m = PG.mesh; gl.useProgram(m.p); common(m, e); lights(m, e); gl.uniform1f(m.u.uGlass, 0); gl.uniform1f(m.u.uProp, 1); pass(1);
-      gl.depthMask(false); sprites(0, e, true); gl.disable(gl.DEPTH_TEST); sprites(1, e, true); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.BLEND);
+      gl.depthMask(false); sprites(0, e, true); if (!e.cam) gl.disable(gl.DEPTH_TEST); sprites(1, e, true); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.BLEND);
       gl.useProgram(m.p); bind(1, shT); gl.uniform1f(m.u.uProp, 0); pass(0);
-      gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.uniform1f(m.u.uGlass, 1); pass(2); gl.disable(gl.DEPTH_TEST);
+      gl.depthMask(false); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.uniform1f(m.u.uGlass, 1); pass(2); if (!e.cam) gl.disable(gl.DEPTH_TEST);
       // ③ 光とけむり
-      sprites(2, e, true); gl.disable(gl.BLEND);
+      sprites(2, e, true); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.depthMask(true);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, T.mf); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, T.cf); gl.blitFramebuffer(0, 0, T.w, T.h, 0, 0, T.w, T.h, gl.COLOR_BUFFER_BIT, gl.NEAREST); gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]);
       // ④ にじみ
       const step = (p, src, dst, w, h, k) => { gl.useProgram(p.p); gl.bindFramebuffer(gl.FRAMEBUFFER, dst.f); gl.viewport(0, 0, dst.w, dst.h); bind(0, src); gl.uniform1i(p.u.uT, 0); gl.uniform2f(p.u.uPx, 1 / w, 1 / h); if (k != null) gl.uniform1f(p.u.uK, k); full(); };

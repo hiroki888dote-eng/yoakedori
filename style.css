@@ -112,3 +112,6 @@ textarea { width: 100%; height: 6rem; background: #0a1822; color: var(--sub); bo
 .muted .mu .wv { display: none; } .muted .mu .xx { display: inline; stroke: var(--gold); }
 .tr { display: flex; align-items: center; gap: .4rem; } .home .top .mu { margin-right: -.6rem; } .pmu { display: flex; justify-content: flex-end; position: absolute; top: calc(var(--st) + .3rem); right: .5rem; }
 .hb { display: flex; } .hb .mu { margin: -.5rem -.2rem 0 0; }
+/* ムービー */
+#mv { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.mvs { pointer-events: none; animation: none; } .mvs button { pointer-events: auto; opacity: .75; } .skip { position: absolute; right: .9rem; bottom: calc(var(--sb) + 1rem); min-height: 2.75rem; padding: 0 1.1rem; border-radius: 2rem; background: rgba(8, 20, 30, .55); border: 1px solid var(--line); font-size: .85rem; }

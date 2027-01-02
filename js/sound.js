@@ -38,7 +38,13 @@
     const e = buf.boom = ac.createBuffer(1, R * 1.4 | 0, R), g = e.getChannelData(0); let y = 0, y2 = 0; for (let i = 0; i < g.length; i++) { const t = i / R, k = .02 + .34 * Math.exp(-t * 7); y += ((Math.random() * 2 - 1) - y) * k; y2 += (y - y2) * .6; g[i] = (y2 * 2.6 + Math.sin(2 * Math.PI * (34 * t + 6 * (1 - Math.exp(-t * 16)))) * .8 * Math.exp(-t * 5)) * Math.exp(-t * 3.4); }
     S.apply();
   }
-  S.apply = () => { if (!ac) return; const t = ac.currentTime; sg.gain.setTargetAtTime(S.sfx ? .8 * S.sv : 0, t, .02); mg.gain.setTargetAtTime(S.music ? .5 * S.mv : 0, t, .05); };
+  S.apply = () => { if (!ac) return; const t = ac.currentTime; sg.gain.setTargetAtTime(S.sfx ? .8 * S.sv : 0, t, .02); mg.gain.setTargetAtTime(S.music ? .5 * S.mv : 0, t, .05); if (film) filmG.gain.setTargetAtTime(S.music || S.sfx ? .9 * Math.max(S.music ? S.mv : 0, S.sfx ? S.sv : 0) : 0, t, .03); };
+  /* ---------- ムービーの音：1本につながった音のファイルを流す ---------- */
+  let film = null, filmG = null, filmAt = 0;
+  S.filmLoad = (ab) => ac ? new Promise((ok) => { const p = ac.decodeAudioData(ab, ok, () => ok(null)); if (p && p.catch) p.catch(() => ok(null)); }) : Promise.resolve(null);
+  S.filmPlay = (b, at) => { S.filmStop(); if (!ac || !b) return; film = ac.createBufferSource(); film.buffer = b; filmG = ac.createGain(); film.connect(filmG).connect(ac.destination); filmAt = ac.currentTime + .06 - at; film.start(ac.currentTime + .06, at); S.apply(); };
+  S.filmTime = () => film && ac && ac.state === "running" ? ac.currentTime - filmAt : null; // 音がいま何秒めか
+  S.filmStop = () => { if (!film) return; const f = film, g = filmG, t = ac ? ac.currentTime : 0; film = null; try { g.gain.setTargetAtTime(0, t, .08); f.stop(t + .5); } catch (e) { /* もう止まっている */ } };
   S.muffle = (on) => { if (ac) lowp.frequency.setTargetAtTime(on ? 520 : 18000, ac.currentTime, .08); }; // 一時停止・ゆっくりの時、こもった音に
 
   /* ---------- 音の部品 ---------- */
